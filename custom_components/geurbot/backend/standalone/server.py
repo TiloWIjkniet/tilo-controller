@@ -47,16 +47,17 @@ from ..notification.notifications import notification_manager
 from ..automations.fragrance_monitor import FragranceMonitor
 from ..automations.schedule_runner import ScheduleRunner
 
-device_manager = DeviceManager()
-
-
 async def get_devices(request):
+    device_manager = request.app["device_manager"]
+
     return web.json_response({
         "success": True,
         "devices": device_manager.get_devices()
     })
 
 async def start_scan(request):
+    device_manager = request.app["device_manager"]
+
     timeout = int(request.query.get("timeout", 10))
 
     devices = await device_manager.scan(timeout)
@@ -66,12 +67,15 @@ async def start_scan(request):
         "devices": devices
     })
 
+
 def create_app(hass):
     app = web.Application()
     app["hass"] = hass
 
+    # DEVICE MANAGER
+    device_manager = DeviceManager(hass)
 
-        # BACKGROUND TASKS
+    # BACKGROUND TASKS
     fragrance_monitor = FragranceMonitor(device_manager)
     schedule_runner = ScheduleRunner(device_manager)
 

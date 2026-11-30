@@ -5,13 +5,15 @@ from .device_registry import DeviceRegistry
 
 class DeviceManager:
 
-    def __init__(self):
+    def __init__(self, hass):
+        self.hass = hass
         self.registry = DeviceRegistry()
         self.on_device_found = None
         self.on_devices_changed = None
 
-   
+
     async def scan(self, timeout=10):
+
         async def handle_device(device):
             device_id = device.get("device_id")
 
@@ -19,6 +21,7 @@ class DeviceManager:
                 print("Discovery: device has no device_id:", device)
                 return
 
+            # Bestaande gegevens ophalen, zonder het apparaat te registreren.
             existing = self.registry.get(device_id)
 
             if existing:
@@ -28,14 +31,21 @@ class DeviceManager:
                     elif key not in device or device[key] is None:
                         device[key] = value
 
-            registered_device = self.registry.add(device)
+            print(
+                "Device discovered:",
+                device.get("name"),
+                device.get("ip")
+            )
 
-            print("Device registered:", registered_device.get("name"), registered_device.get("ip"))
-
+            # Alleen doorgeven aan de tijdelijke ontdekkingslijst.
             if self.on_device_found:
-                await self.on_device_found(registered_device)
+                result = self.on_device_found(device)
+
+                if inspect.isawaitable(result):
+                    await result
 
         return await scan_devices(
+            self.hass,
             timeout=timeout,
             on_device_found=handle_device
         )
@@ -59,9 +69,9 @@ class DeviceManager:
         device["name"] = name.strip()
         return device
 
-    
     def update_device_fragrances(self, device_id, fragrances):
         device = self.get_device(device_id)
+
         if not device:
             return None
 
@@ -75,7 +85,6 @@ class DeviceManager:
             return False
 
         fragrances = device.get("fragrances", [])
-
         original_count = len(fragrances)
 
         device["fragrances"] = [

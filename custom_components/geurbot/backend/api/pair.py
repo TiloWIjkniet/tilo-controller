@@ -23,11 +23,15 @@ async def add_discovered_device(request, device_manager):
         # ha_url = os.getenv("GEURBOT_HOME_ASSISTANT_URL")
         # ha_token = os.getenv("GEURBOT_ACCESS_TOKEN")
 
-        ha_url = os.getenv("GEURBOT_HOME_ASSISTANT_URL")
-        ha_token = os.getenv("GEURBOT_ACCESS_TOKEN")
+        hass = request.app["hass"]
 
-        if not ha_url or not ha_token:
-            return web.json_response({"success": False, "error": "Home Assistant configuration missing"}, status=500)
+        ha_url = (
+            hass.config.internal_url
+            or hass.config.external_url
+            or "http://homeassistant.local:8123"
+        )
+
+        ha_token = "geurbot-test-token"
 
         esp = EspClient(device)
 

@@ -166,8 +166,11 @@ function showAddDevicePopup(modal, device, originalButton) {
         errorMessage.hidden = true;
 
         try {
-            await addDiscoveredDevice(device.device_id, name);
+            const result = await addDiscoveredDevice(device.device_id, name);
 
+            if (!result.success) {
+                throw new Error(result.message || "Toevoegen mislukt.");
+            }
             const existingDevice = devices.some(
                 item => item.id === device.device_id
             );

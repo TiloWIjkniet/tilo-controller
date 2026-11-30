@@ -104,7 +104,7 @@ async def async_setup_entry(
     # DEVICE MANAGER INITIALISEREN
     # ==================================================
 
-    manager = DeviceManager()
+    manager = DeviceManager(hass)
 
     devices = stored.get("devices", {})
 
