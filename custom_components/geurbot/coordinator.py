@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .backend.communication.esp_client import EspClient
 
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -20,6 +21,8 @@ class GeurBotCoordinator(DataUpdateCoordinator):
     """Poll registered GeurBot devices without blocking integration setup."""
 
     def __init__(self, hass: HomeAssistant, device: dict) -> None:
+        """Initialize the GeurBot coordinator."""
+
         self.hass = hass
         self.device = device
         self.device_id = device["device_id"]
@@ -41,8 +44,9 @@ class GeurBotCoordinator(DataUpdateCoordinator):
             )
 
             if not isinstance(result, dict):
-                
-                raise UpdateFailed("Ongeldig antwoord ontvangen van GeurBot")
+                raise UpdateFailed(
+                    "Ongeldig antwoord ontvangen van GeurBot"
+                )
 
             if not result.get("success"):
                 raise UpdateFailed(
@@ -70,6 +74,10 @@ class GeurBotCoordinator(DataUpdateCoordinator):
                 for fragrance in self.device.get("fragrances", [])
                 if (
                     isinstance(fragrance, dict)
+                    and isinstance(
+                        fragrance.get("mac_address"),
+                        str,
+                    )
                     and fragrance.get("mac_address")
                 )
             }
@@ -83,13 +91,16 @@ class GeurBotCoordinator(DataUpdateCoordinator):
 
                 mac_address = fragrance.get("mac_address")
 
-                if not mac_address:
+                if not isinstance(mac_address, str) or not mac_address:
                     updated_fragrances.append(fragrance)
                     continue
 
                 returned_mac_addresses.add(mac_address)
 
-                existing = existing_fragrances.get(mac_address, {})
+                existing = existing_fragrances.get(
+                    mac_address,
+                    {},
+                )
 
                 updated_fragrance = {
                     **existing,
@@ -97,10 +108,10 @@ class GeurBotCoordinator(DataUpdateCoordinator):
                 }
 
                 # Preserve Home Assistant-managed values.
-                for key in ("schedule", "unreachable"):
-                    if key in existing:
-                        updated_fragrance[key] = existing[key]
+                if "schedule" in existing:
+                    updated_fragrance["schedule"] = existing["schedule"]
 
+                # Mark the fragrance as reachable again.
                 updated_fragrance["unreachable"] = False
 
                 updated_fragrances.append(updated_fragrance)
@@ -110,15 +121,19 @@ class GeurBotCoordinator(DataUpdateCoordinator):
                 if mac_address not in returned_mac_addresses:
                     missing_fragrance = dict(existing)
                     missing_fragrance["unreachable"] = True
+
                     updated_fragrances.append(missing_fragrance)
 
-            # Update the shared device registry.
+            # Update the shared device data.
             self.device["fragrances"] = updated_fragrances
 
             # Successful communication.
             self.device["connected"] = True
 
-            return updated_fragrances
+            return {
+                "online": True,
+                "fragrances": updated_fragrances,
+            }
 
         except UpdateFailed:
             self.device["connected"] = False

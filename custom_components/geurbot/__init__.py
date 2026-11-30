@@ -53,7 +53,6 @@ from .views import (
 _LOGGER = logging.getLogger(__name__)
 
 
-
 # ==================================================
 # HOME ASSISTANT SETUP
 # ==================================================
@@ -133,7 +132,10 @@ async def async_setup_entry(
     # ==================================================
 
     for device_id, device in manager.registry.devices.items():
-        coordinator = GeurBotCoordinator(hass, device)
+        coordinator = GeurBotCoordinator(
+            hass,
+            device,
+        )
 
         runtime["coordinators"][device_id] = coordinator
 
@@ -152,6 +154,8 @@ async def async_setup_entry(
     # ==================================================
 
     async def persist_devices() -> None:
+        """Save registered devices."""
+
         await store.async_save_devices(
             manager.get_devices()
         )
@@ -163,9 +167,17 @@ async def async_setup_entry(
     # ==================================================
 
     async def handle_device_found(device):
-        await persist_devices()
+        """Create or update a coordinator for a discovered device."""
 
-        device_id = device["device_id"]
+        device_id = device.get("device_id")
+
+        if not device_id:
+            _LOGGER.warning(
+                "Gevonden GeurBot heeft geen device_id"
+            )
+            return
+
+        await persist_devices()
 
         coordinator = runtime["coordinators"].get(device_id)
 
@@ -177,8 +189,18 @@ async def async_setup_entry(
 
             runtime["coordinators"][device_id] = coordinator
 
-        await coordinator.async_refresh()
+        try:
+            await coordinator.async_refresh()
 
+        except UpdateFailed as err:
+            _LOGGER.warning(
+                "Eerste update van GeurBot %s mislukt: %s",
+                device_id,
+                err,
+            )
+
+        # Entiteiten ook toevoegen als de eerste update mislukt.
+        # De coordinator kan later opnieuw gegevens ophalen.
         for adder in runtime["entity_adders"].values():
             adder(coordinator)
 
@@ -356,15 +378,22 @@ async def async_setup_entry(
     # OPGESLAGEN SCHEMA-UITVOERINGEN HERSTELLEN
     # ==================================================
 
+    metadata = store.data.get("metadata")
+
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    stored_schedule_executions = metadata.get(
+        "schedule_last_executed",
+        [],
+    )
+
+    if not isinstance(stored_schedule_executions, list):
+        stored_schedule_executions = []
+
     stored_schedule_keys = [
         tuple(item)
-        for item in store.data.get(
-            "metadata",
-            {},
-        ).get(
-            "schedule_last_executed",
-            [],
-        )
+        for item in stored_schedule_executions
         if (
             isinstance(item, list)
             and len(item) == 3
@@ -376,6 +405,8 @@ async def async_setup_entry(
     # ==================================================
 
     async def persist_schedule_state(executed):
+        """Persist executed schedule keys."""
+
         store.data.setdefault(
             "metadata",
             {},
