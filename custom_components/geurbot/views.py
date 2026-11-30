@@ -216,9 +216,20 @@ class GeurBotDevicesAddView(HomeAssistantView):
             )
 
         manager = runtime["device_manager"]
+
+        # Eerst zoeken bij geregistreerde apparaten.
         device = manager.get_device(device_id)
 
+        # Anders zoeken bij tijdelijk ontdekte apparaten.
         if not device:
+            device = manager.get_discovered_device(device_id)
+
+        if not device:
+            _LOGGER.warning(
+                "Toevoegen mislukt: apparaat %s niet gevonden in registry of discovery",
+                device_id,
+            )
+
             return self.json(
                 {"success": False, "error": "Apparaat niet gevonden"},
                 status_code=404,
@@ -350,7 +361,7 @@ class GeurBotDevicesAddView(HomeAssistantView):
             device["token"] = esp_token
             device["paired"] = True
 
-            manager.registry.add(device)
+            manager.discovered_devices.pop(device_id, None)
 
             # Stap 5: onmiddellijk persistent opslaan.
             await runtime["store"].async_save_devices(
