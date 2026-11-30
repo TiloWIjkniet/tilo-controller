@@ -15,10 +15,18 @@ async def add_discovered_device(request, device_manager):
         if not device_id or not name:
             return web.json_response({"success": False, "error": "Missing required fields"}, status=400)
 
+        # Eerst zoeken bij geregistreerde apparaten.
         device = device_manager.get_device(device_id)
 
+        # Anders zoeken bij tijdelijk ontdekte apparaten.
         if not device:
-            return web.json_response({"success": False, "error": "Device not found"}, status=404)
+            device = device_manager.get_discovered_device(device_id)
+
+        if not device:
+            return web.json_response({
+                "success": False,
+                "error": "Apparaat niet gevonden in discovery of registry"
+            }, status=404)
 
         # ha_url = os.getenv("GEURBOT_HOME_ASSISTANT_URL")
         # ha_token = os.getenv("GEURBOT_ACCESS_TOKEN")
@@ -65,6 +73,8 @@ async def add_discovered_device(request, device_manager):
         device["paired"] = True
 
         device_manager.registry.add(device)
+                # Verwijder het apparaat uit de tijdelijke discovery-opslag.
+        device_manager.discovered_devices.pop(device_id, None)
 
         return web.json_response({"success": True, "device": { "device_id": device_id, "name": name, "hostname": device["hostname"], "paired": True }})
 

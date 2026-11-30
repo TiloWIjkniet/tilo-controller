@@ -53,6 +53,7 @@ from .views import (
 _LOGGER = logging.getLogger(__name__)
 
 
+
 # ==================================================
 # HOME ASSISTANT SETUP
 # ==================================================
@@ -137,7 +138,7 @@ async def async_setup_entry(
         runtime["coordinators"][device_id] = coordinator
 
         try:
-            await coordinator.async_config_entry_first_refresh()
+            await coordinator.async_refresh()
 
         except UpdateFailed as err:
             _LOGGER.warning(

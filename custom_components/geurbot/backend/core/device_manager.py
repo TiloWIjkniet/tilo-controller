@@ -1,13 +1,18 @@
 
 from ..communication.discovery import scan_devices
 from .device_registry import DeviceRegistry
-
+import logging
+import inspect
 
 class DeviceManager:
 
     def __init__(self, hass):
         self.hass = hass
         self.registry = DeviceRegistry()
+
+        self.discovered_devices = {}
+
+
         self.on_device_found = None
         self.on_devices_changed = None
 
@@ -37,13 +42,15 @@ class DeviceManager:
                 device.get("ip")
             )
 
-            # Alleen doorgeven aan de tijdelijke ontdekkingslijst.
+            # Bewaar het apparaat tijdelijk als ontdekt apparaat.
+            self.discovered_devices[device_id] = device
+
+            # Geef het apparaat door aan de frontend.
             if self.on_device_found:
                 result = self.on_device_found(device)
 
                 if inspect.isawaitable(result):
                     await result
-
         return await scan_devices(
             self.hass,
             timeout=timeout,
@@ -77,6 +84,9 @@ class DeviceManager:
 
         device["fragrances"] = fragrances
         return device
+    
+    def get_discovered_device(self, device_id):
+        return self.discovered_devices.get(device_id)
 
     def remove_device_fragrance(self, device_id, mac_address):
         device = self.get_device(device_id)

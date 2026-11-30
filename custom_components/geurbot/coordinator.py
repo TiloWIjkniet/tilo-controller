@@ -1,3 +1,4 @@
+
 """Coordinator for polling registered GeurBot devices."""
 from __future__ import annotations
 
@@ -5,7 +6,10 @@ from datetime import timedelta
 import logging
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
 from .backend.communication.esp_client import EspClient
 
@@ -13,66 +17,122 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class GeurBotCoordinator(DataUpdateCoordinator):
-    """Poll the existing ESP32 fragrance API without changing its contract."""
+    """Poll registered GeurBot devices without blocking integration setup."""
 
     def __init__(self, hass: HomeAssistant, device: dict) -> None:
+        self.hass = hass
         self.device = device
         self.device_id = device["device_id"]
+
         super().__init__(
-            hass, _LOGGER, name=f"GeurBot {device.get('name', self.device_id)}",
+            hass,
+            _LOGGER,
+            name=f"GeurBot {device.get('name', self.device_id)}",
             update_interval=timedelta(seconds=30),
         )
 
     async def _async_update_data(self):
-        result = await EspClient(self.device).request(
-        "GET", "/api/device/fragrances/get-all"
-    )
-        if not result.get("success"):
-            raise UpdateFailed(result.get("error") or f"ESP HTTP {result.get('status')}")
-        payload = result.get("data")
-        if isinstance(payload, list):
-            fragrances = payload
-        elif isinstance(payload, dict) and isinstance(payload.get("fragrances"), list):
-            fragrances = payload["fragrances"]
-        else:
-            fragrances = []
-        # Keep the shared registry record current for schedules, monitors and entities.
-        # Merge ESP data with existing Home Assistant fragrance data.
-        existing_fragrances = {
-            fragrance["mac_address"]: fragrance
-            for fragrance in self.device.get("fragrances", [])
-            if isinstance(fragrance, dict) and fragrance.get("mac_address")
-        }
+        """Fetch fragrance data from the ESP32."""
 
-        updated_fragrances = []
-        returned_mac_addresses = set()
+        try:
+            result = await EspClient(self.device).request(
+                "GET",
+                "/api/device/fragrances/get-all",
+            )
 
-        for fragrance in fragrances:
-            if not isinstance(fragrance, dict):
-                continue
+            if not isinstance(result, dict):
+                
+                raise UpdateFailed("Ongeldig antwoord ontvangen van GeurBot")
 
-            mac_address = fragrance.get("mac_address")
+            if not result.get("success"):
+                raise UpdateFailed(
+                    result.get("error")
+                    or f"ESP HTTP {result.get('status', 'onbekend')}"
+                )
 
-            if not mac_address:
-                updated_fragrances.append(fragrance)
-                continue
+            payload = result.get("data")
 
-            returned_mac_addresses.add(mac_address)
+            if isinstance(payload, list):
+                fragrances = payload
 
-            existing = existing_fragrances.get(mac_address, {})
+            elif (
+                isinstance(payload, dict)
+                and isinstance(payload.get("fragrances"), list)
+            ):
+                fragrances = payload["fragrances"]
 
-            updated_fragrance = {
-                **existing,
-                **fragrance
+            else:
+                fragrances = []
+
+            # Existing Home Assistant fragrance data.
+            existing_fragrances = {
+                fragrance["mac_address"]: fragrance
+                for fragrance in self.device.get("fragrances", [])
+                if (
+                    isinstance(fragrance, dict)
+                    and fragrance.get("mac_address")
+                )
             }
 
-            # Preserve Home Assistant-managed values.
-            for key in ("schedule", "unreachable"):
-                if key in existing:
-                    updated_fragrance[key] = existing[key]
+            updated_fragrances = []
+            returned_mac_addresses = set()
 
-            updated_fragrances.append(updated_fragrance)
+            for fragrance in fragrances:
+                if not isinstance(fragrance, dict):
+                    continue
 
+                mac_address = fragrance.get("mac_address")
 
+                if not mac_address:
+                    updated_fragrances.append(fragrance)
+                    continue
 
-        self.device["fragrances"] = updated_fragrances
+                returned_mac_addresses.add(mac_address)
+
+                existing = existing_fragrances.get(mac_address, {})
+
+                updated_fragrance = {
+                    **existing,
+                    **fragrance,
+                }
+
+                # Preserve Home Assistant-managed values.
+                for key in ("schedule", "unreachable"):
+                    if key in existing:
+                        updated_fragrance[key] = existing[key]
+
+                updated_fragrance["unreachable"] = False
+
+                updated_fragrances.append(updated_fragrance)
+
+            # Keep fragrances that are temporarily missing from the ESP.
+            for mac_address, existing in existing_fragrances.items():
+                if mac_address not in returned_mac_addresses:
+                    missing_fragrance = dict(existing)
+                    missing_fragrance["unreachable"] = True
+                    updated_fragrances.append(missing_fragrance)
+
+            # Update the shared device registry.
+            self.device["fragrances"] = updated_fragrances
+
+            # Successful communication.
+            self.device["connected"] = True
+
+            return updated_fragrances
+
+        except UpdateFailed:
+            self.device["connected"] = False
+            raise
+
+        except Exception as err:
+            self.device["connected"] = False
+
+            _LOGGER.warning(
+                "GeurBot %s is momenteel niet bereikbaar: %s",
+                self.device_id,
+                err,
+            )
+
+            raise UpdateFailed(
+                f"GeurBot {self.device_id} is niet bereikbaar: {err}"
+            ) from err
